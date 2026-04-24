@@ -1,0 +1,105 @@
+version: '3.8'
+services:
+  firebase-emulator:
+    # build:
+    #   context: ./firebase-emulator
+    #   dockerfile: Dockerfile
+    # image: andreysenov/firebase-tools:latest
+
+    # ports:
+    #   - "8080:8080" # Firestore
+    #   - "9099:9099" # Auth
+    #   - "4000:4000" # UI
+    build:
+      context: ./firebase-emulator
+      dockerfile: Dockerfile.firebase-ubuntu
+    volumes:
+      - ./firebase-emulator:/app
+      - ./firebase-emulator/.firebaserc:/opt/firebase/.firebaserc
+      - ./firebase-emulator/firebase.json:/opt/firebase/firebase.json
+      - ./firebase-emulator/firestore.indexes.json:/opt/firebase/firestore.indexes.json
+      - ./firebase-emulator/firestore.rules:/opt/firebase/firestore.rules
+      - ./firebase-emulator/storage.rules:/opt/firebase/storage.rules
+      - ./firebase-emulator/bin/:/root/.cache:cached
+      - ./firebase-emulator/config/:/root/.config:cached
+    ports:
+      - 9099:9099 # Firebase Authentication
+      # - 5002:5002 # Clound Functions
+      - 8080:8080 # Cloud Firestore
+      # - 9001:9001 # Realtime Database
+      # - 5002:5002 # Firebase Hosting
+      # - 8086:8086 # Cloud Pub/Sub
+      # - 9191:9191 # Cloud Storage
+      - 40000:4000 # Emulator Suite UI
+    # working_dir: /opt/firebase
+    tty: true
+    command: firebase emulators:start --project note-board-3aa9d --only firestore,auth
+    networks:
+      - note-board-backend-network
+
+  note-board-server:
+    container_name: note-board-server
+    image: note-board-server:latest
+    build:
+      context: ./note-board-server
+      dockerfile: ./Dockerfile
+    env_file:
+      - ./note-board-server/.env.local
+    depends_on:
+      - firebase-emulator
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    networks:
+      - note-board-backend-network
+      - note-board-frontend-network
+
+  note-board-seed:
+    container_name: note-board-seed
+    image: note-board-seed:latest
+    build:
+      context: ./note-board-server
+      dockerfile: ./Dockerfile.seed
+    depends_on:
+      - firebase-emulator
+    command: sh -c "sleep 5 && npm run wait:emulator && npm run seed"
+    networks:
+      - note-board-backend-network
+
+  note-board-test:
+    container_name: note-board-test
+    image: note-board-test:latest
+    build:
+      context: ./note-board-server
+      dockerfile: ./Dockerfile.test
+    # command: npm run test
+    ports:
+      - "5001:5001"
+    env_file:
+      - ./note-board-server/.env.local
+    depends_on:
+      - firebase-emulator
+    command: sh -c "sleep 5 && npm run test"
+    networks:
+      - note-board-backend-network
+
+  note-board-client:
+    container_name: note-board-client
+    image: note-board-client
+    build:
+      context: ./note-board-client
+      dockerfile: ./Dockerfile.dev
+    ports:
+      - "3000:3000"
+    env_file:
+      - ./note-board-client/.env.local
+    depends_on:
+      - firebase-emulator
+      - note-board-server
+    networks:
+      - note-board-backend-network
+      - note-board-frontend-network
+
+networks:
+  note-board-backend-network:
+  note-board-frontend-network:
